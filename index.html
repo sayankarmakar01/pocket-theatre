@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Folder Video Player</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#17212b;--line:#d5dce3;--accent:#0b6e75;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121a21;--panel:#1a242d;--ink:#e8eef3;--line:#2d3b47;--accent:#4cc3c9;--on:#08252a;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+main{display:grid;gap:16px;max-width:1200px;margin:auto;padding:12px}
+video.main{max-height:60vh}
+video{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;display:block}
+h1{font-size:1.05rem;margin:10px 0;overflow-wrap:anywhere}
+input,button{font:inherit;color:var(--ink);background:var(--panel)}
+input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
+ul{list-style:none;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+li button{width:100%;height:100%;text-align:left;padding:8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:6px}
+li button[aria-current=true]{border:3px solid var(--accent)}
+.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;border-radius:4px;display:grid;place-items:center;font-size:2.5rem;pointer-events:none}
+.folder .thumb{background:var(--line)}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+nav button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const h = React.createElement;
+const {useState, useEffect, useRef} = React;
+const folderFromHash = () => decodeURIComponent(location.hash.slice(1));
+
+function Thumb({video}) {
+  const [failed, setFailed] = useState(false);
+  if (!failed) return h('img', {className: 'thumb', loading: 'lazy', alt: '', src: '/thumb' + video.url, onError: () => setFailed(true)});
+  if (/\.(mp4|m4v|webm|ogv|mov|mkv)$/i.test(video.name))
+    return h('video', {className: 'thumb', muted: true, playsInline: true, preload: 'metadata', src: video.url + '#t=5'});
+  return h('span', {className: 'thumb'}, '🎬');
+}
+
+function Player({video, onEnded}) {
+  const ref = useRef(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const el = ref.current;
+    const ext = video.name.split('.').pop().toLowerCase();
+    const type = {ts: 'mpegts', m2ts: 'm2ts', mts: 'm2ts', flv: 'flv'}[ext];
+    let engine = null;
+    setError('');
+    if (!type) el.src = video.url;
+    else if (window.mpegts && mpegts.isSupported()) {
+      engine = mpegts.createPlayer({type, url: location.origin + video.url, isLive: false});
+      engine.on(mpegts.Events.ERROR, () => setError('This browser cannot decode this file.'));
+      engine.attachMediaElement(el);
+      engine.load();
+    } else setError('TS/FLV needs internet and a supporting browser.');
+    el.play().catch(() => {});
+    window.scrollTo(0, 0);
+    return () => {
+      if (engine) engine.destroy();
+      el.removeAttribute('src');
+      el.load();
+    };
+  }, [video]);
+  return h('section', null,
+    h('video', {ref, className: 'main', controls: true, playsInline: true, onEnded,
+      onError: () => ref.current.getAttribute('src') && setError('Format or codec not supported by this browser.')}),
+    h('h1', null, video.name.split('/').pop()),
+    h('p', {role: 'status'}, error));
+}
+
+function App() {
+  const [videos, setVideos] = useState([]);
+  const [folder, setFolder] = useState(folderFromHash);
+  const [playing, setPlaying] = useState(null);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('Scanning folders…');
+
+  useEffect(() => {
+    window.onhashchange = () => { setFolder(folderFromHash()); setQuery(''); };
+    fetch('/videos.json')
+      .then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(list => { setVideos(list); setStatus(list.length ? '' : 'No videos found in this folder.'); })
+      .catch(() => setStatus('Run start.py to open this player.'));
+  }, []);
+
+  const open = path => { location.hash = encodeURIComponent(path); };
+  const prefix = folder ? folder + '/' : '';
+  const inside = videos.filter(v => v.name.startsWith(prefix));
+  const q = query.toLowerCase();
+  const folders = q ? [] : [...new Set(inside.map(v => v.name.slice(prefix.length)).filter(n => n.includes('/')).map(n => n.split('/')[0]))];
+  const files = inside.filter(v => q ? v.name.split('/').pop().toLowerCase().includes(q) : !v.name.slice(prefix.length).includes('/'));
+  const next = () => {
+    const i = files.indexOf(playing);
+    if (i >= 0 && files[i + 1]) setPlaying(files[i + 1]);
+  };
+  const parts = folder ? folder.split('/') : [];
+
+  return h('main', null,
+    playing && h(Player, {video: playing, onEnded: next}),
+    h('div', null,
+      h('nav', null,
+        h('button', {onClick: () => open('')}, 'Home'),
+        parts.map((p, i) => h('button', {key: i, onClick: () => open(parts.slice(0, i + 1).join('/'))}, p))),
+      h('input', {type: 'search', placeholder: 'Search this folder', 'aria-label': 'Search this folder', value: query, onChange: e => setQuery(e.target.value)}),
+      h('p', null, status),
+      h('ul', null,
+        folders.map(f => h('li', {key: 'd' + f}, h('button', {className: 'folder', onClick: () => open(prefix + f)},
+          h('span', {className: 'thumb'}, '📁'), f))),
+        files.map(v => h('li', {key: v.url}, h('button', {'aria-current': v === playing, onClick: () => setPlaying(v)},
+          h(Thumb, {video: v}), v.name.split('/').pop()))))));
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script>
+</body>
+</html>
