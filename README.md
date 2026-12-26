@@ -23,7 +23,7 @@ Keep `start.py` and `index.html` in the same folder.
 | `python start.py --lan` | Phones on the same Wi-Fi |
 | `python start.py --online` | Anywhere, through Cloudflare |
 
-Enter the video folder path, then set your access key (typing is hidden). Open the link shown and log in with that key. Press `Ctrl+C` to stop.
+Enter the video folder path, then set your access key. Open the link shown and log in with that key. Press `Ctrl+C` to stop.
 
 For `--online`, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/). The script runs `cloudflared tunnel --url` for you with the correct port. Quick tunnels are intended for testing, with no uptime guarantee, and video streaming is subject to Cloudflare's terms.
 
