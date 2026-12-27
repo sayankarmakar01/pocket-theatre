@@ -33,10 +33,12 @@ nav button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;curso
 <script>
 const h = React.createElement;
 const {useState, useEffect, useRef} = React;
+const isImage = name => /\.(jpe?g|png|gif|webp|bmp)$/i.test(name);
 const folderFromHash = () => decodeURIComponent(location.hash.slice(1));
 
 function Thumb({video}) {
   const [failed, setFailed] = useState(false);
+  if (isImage(video.name)) return h('img', {className: 'thumb', loading: 'lazy', alt: '', src: video.url});
   if (!failed) return h('img', {className: 'thumb', loading: 'lazy', alt: '', src: '/thumb' + video.url, onError: () => setFailed(true)});
   if (/\.(mp4|m4v|webm|ogv|mov|mkv)$/i.test(video.name))
     return h('video', {className: 'thumb', muted: true, playsInline: true, preload: 'metadata', src: video.url + '#t=5'});
@@ -67,11 +69,29 @@ function Player({video, onEnded}) {
       el.load();
     };
   }, [video]);
+  const skip = seconds => {
+    const el = ref.current;
+    const end = Number.isFinite(el.duration) ? el.duration : Infinity;
+    el.currentTime = Math.min(Math.max(el.currentTime + seconds, 0), end);
+  };
   return h('section', null,
     h('video', {ref, className: 'main', controls: true, playsInline: true, onEnded,
       onError: () => ref.current.getAttribute('src') && setError('Format or codec not supported by this browser.')}),
+    h('nav', null,
+      h('button', {onClick: () => skip(-10), 'aria-label': 'Rewind 10 seconds'}, '⏪ -10'),
+      h('button', {onClick: () => skip(10), 'aria-label': 'Forward 10 seconds'}, '+10 ⏩')),
     h('h1', null, video.name.split('/').pop()),
     h('p', {role: 'status'}, error));
+}
+
+function Photo({photo, onStep}) {
+  useEffect(() => { window.scrollTo(0, 0); }, [photo]);
+  return h('section', null,
+    h('img', {src: photo.url, alt: photo.name, style: {width: '100%', maxHeight: '70vh', objectFit: 'contain'}}),
+    h('h1', null, photo.name.split('/').pop()),
+    h('nav', null,
+      h('button', {onClick: () => onStep(-1)}, 'Previous'),
+      h('button', {onClick: () => onStep(1)}, 'Next')));
 }
 
 function App() {
@@ -85,7 +105,7 @@ function App() {
     window.onhashchange = () => { setFolder(folderFromHash()); setQuery(''); };
     fetch('/videos.json')
       .then(r => { if (!r.ok) throw 0; return r.json(); })
-      .then(list => { setVideos(list); setStatus(list.length ? '' : 'No videos found in this folder.'); })
+      .then(list => { setVideos(list); setStatus(list.length ? '' : 'No videos or pictures found in this folder.'); })
       .catch(() => setStatus('Run start.py to open this player.'));
   }, []);
 
@@ -95,14 +115,21 @@ function App() {
   const q = query.toLowerCase();
   const folders = q ? [] : [...new Set(inside.map(v => v.name.slice(prefix.length)).filter(n => n.includes('/')).map(n => n.split('/')[0]))];
   const files = inside.filter(v => q ? v.name.split('/').pop().toLowerCase().includes(q) : !v.name.slice(prefix.length).includes('/'));
-  const next = () => {
+  const step = n => {
     const i = files.indexOf(playing);
-    if (i >= 0 && files[i + 1]) setPlaying(files[i + 1]);
+    if (i >= 0 && files[i + n]) setPlaying(files[i + n]);
+  };
+  const stepPhoto = n => {  // pictures only, from the open picture's folder, looping at the ends
+    const dir = name => name.slice(0, name.lastIndexOf('/') + 1);
+    const photos = videos.filter(v => isImage(v.name) && dir(v.name) === dir(playing.name));
+    setPlaying(photos[(photos.indexOf(playing) + n + photos.length) % photos.length]);
   };
   const parts = folder ? folder.split('/') : [];
 
   return h('main', null,
-    playing && h(Player, {video: playing, onEnded: next}),
+    playing && (isImage(playing.name)
+      ? h(Photo, {photo: playing, onStep: stepPhoto})
+      : h(Player, {video: playing, onEnded: () => step(1)})),
     h('div', null,
       h('nav', null,
         h('button', {onClick: () => open('')}, 'Home'),

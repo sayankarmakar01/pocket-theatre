@@ -5,7 +5,18 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 APP = os.path.dirname(os.path.abspath(__file__))
 ROOT = APP  # replaced by the folder you type
-FFMPEG = shutil.which('ffmpeg')
+
+def find_ffmpeg():
+    found = shutil.which('ffmpeg')
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg  # pip install imageio-ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
+        return None
+
+FFMPEG = find_ffmpeg()
 THUMBS = os.path.join(tempfile.gettempdir(), 'video-player-thumbs')
 SLOTS = threading.Semaphore(2)  # at most 2 ffmpeg jobs at once
 VIDEOS = set()
@@ -47,8 +58,10 @@ def start_tunnel(port):
                 print(line.strip())
         print('Cloudflare tunnel closed.')
     threading.Thread(target=watch, daemon=True).start()
-EXT = ('.mp4', '.m4v', '.webm', '.ogv', '.mov', '.mkv', '.ts', '.m2ts', '.mts', '.flv', '.3gp', '.avi', '.wmv')
-TYPES = {'.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg',
+EXT = ('.mp4', '.m4v', '.webm', '.ogv', '.mov', '.mkv', '.ts', '.m2ts', '.mts', '.flv', '.3gp', '.avi', '.wmv',
+       '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp')
+TYPES = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+         '.webp': 'image/webp', '.bmp': 'image/bmp', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg',
          '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.ts': 'video/mp2t', '.3gp': 'video/3gpp'}
 
 def scan():
@@ -242,10 +255,10 @@ if __name__ == '__main__':
     PASSWORD = ask_key()
     os.makedirs(THUMBS, exist_ok=True)
     if not FFMPEG:
-        print('ffmpeg not found: thumbnails for TS and some other formats will be blank.')
+        print('For thumbnails of all formats, run: pip install imageio-ffmpeg')
     server = ThreadingHTTPServer(('0.0.0.0' if lan else '127.0.0.1', 0), Handler)
     port = server.server_address[1]
-    print(f'Player v8 (Ctrl+C to stop)\nThis computer: http://127.0.0.1:{port}')
+    print(f'Player v10 (Ctrl+C to stop)\nThis computer: http://127.0.0.1:{port}')
     if lan:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
